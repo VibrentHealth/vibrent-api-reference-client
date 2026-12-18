@@ -63,7 +63,8 @@ config = {
         },
     },
     "auth": {"timeout": 30, "refresh_buffer": 300},
-    "api": {"timeout": 60, "debug_logging": False},
+    # 503 responses are retried after Retry-After (see "Temporary Unavailability (503) and Retries" in the main README)
+    "api": {"timeout": 60, "debug_logging": False, "max_retries_on_unavailable": 5, "max_retry_wait": 120},
     "output": {"base_directory": "output", "survey_exports_dir": "survey_exports",
                "extract_files": True, "remove_zip_after_extract": True},
     "metadata": {"save_metadata": False},
@@ -693,6 +694,8 @@ output/
 **400 "participantIds required"** — Data mode (`manifest_only: false`) requires participant IDs. Add participant IDs to your config, or switch to `manifest_only: true`.
 
 **No data exported** — There is no data in the date range you specified. Try a wider date range.
+
+**503 Service Unavailable** — The export service is briefly unavailable (for example during a restart) and the request was not accepted. The client retries automatically after the `Retry-After` wait (up to `max_retries_on_unavailable` times) and logs each retry. If a request still fails after all retries, send it again later. See "Temporary Unavailability (503) and Retries" in the main `README.md`.
 
 ### Configuration Reference
 
