@@ -83,6 +83,13 @@ public class Constants {
         // Default timeouts
         public static final int DEFAULT_TIMEOUT = 30;
         public static final int DEFAULT_POLLING_INTERVAL = 10;
+
+        // Retries when the API answers 503 Service Unavailable (the request was not accepted, so a retry is safe).
+        // The wait comes from the Retry-After header, capped at DEFAULT_MAX_RETRY_WAIT; 5 retries of 60 s cover a
+        // restart of the export service of a few minutes.
+        public static final int DEFAULT_MAX_RETRIES_ON_UNAVAILABLE = 5;
+        public static final int DEFAULT_RETRY_WAIT = 60;
+        public static final int DEFAULT_MAX_RETRY_WAIT = 120;
         
         // Token refresh buffer (5 minutes)
         public static final int TOKEN_REFRESH_BUFFER = 300;
@@ -151,6 +158,8 @@ public class Constants {
         
         // Auth keys
         public static final String TIMEOUT = "timeout";
+        public static final String MAX_RETRIES_ON_UNAVAILABLE = "max_retries_on_unavailable";
+        public static final String MAX_RETRY_WAIT = "max_retry_wait";
         public static final String REFRESH_BUFFER = "refresh_buffer";
         
         // Export keys

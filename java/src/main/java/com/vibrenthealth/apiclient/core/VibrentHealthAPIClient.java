@@ -41,6 +41,7 @@ public class VibrentHealthAPIClient {
     private final int timeout;
     private final OkHttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final UnavailableRetry unavailableRetry;
 
     public VibrentHealthAPIClient(ConfigManager configManager, String environment) {
         this.configManager = configManager;
@@ -69,27 +70,38 @@ public class VibrentHealthAPIClient {
                 .build();
 
         this.objectMapper = new ObjectMapper();
+
+        int maxRetriesOnUnavailable = ((Number) apiConfig.getOrDefault(Constants.ConfigKeys.MAX_RETRIES_ON_UNAVAILABLE,
+                Constants.TimeConstants.DEFAULT_MAX_RETRIES_ON_UNAVAILABLE)).intValue();
+        int maxRetryWait = ((Number) apiConfig.getOrDefault(Constants.ConfigKeys.MAX_RETRY_WAIT,
+                Constants.TimeConstants.DEFAULT_MAX_RETRY_WAIT)).intValue();
+        this.unavailableRetry = new UnavailableRetry(maxRetriesOnUnavailable, maxRetryWait, Thread::sleep);
     }
 
     /**
-     * Make an authenticated request to the API
+     * Make an authenticated request to the API.
+     *
+     * <p>A 503 Service Unavailable is retried after the Retry-After wait (see {@link UnavailableRetry});
+     * any other error is returned at once.
      */
     private Response makeRequest(String method, String endpoint, RequestBody body) throws IOException {
-        String token = authManager.getValidToken();
         String url = baseUrl + endpoint;
 
-        Request.Builder requestBuilder = new Request.Builder()
-                .url(url)
-                .addHeader(Constants.Headers.AUTHORIZATION, "Bearer " + token);
+        Response response = unavailableRetry.execute(method + " " + endpoint, () -> {
+            // Fetch the token on every attempt: a long Retry-After wait can outlast it
+            String token = authManager.getValidToken();
+            Request.Builder requestBuilder = new Request.Builder()
+                    .url(url)
+                    .addHeader(Constants.Headers.AUTHORIZATION, "Bearer " + token);
 
-        if (body != null) {
-            requestBuilder.method(method, body);
-        } else {
-            requestBuilder.method(method, null);
-        }
+            if (body != null) {
+                requestBuilder.method(method, body);
+            } else {
+                requestBuilder.method(method, null);
+            }
 
-        Request request = requestBuilder.build();
-        Response response = httpClient.newCall(request).execute();
+            return httpClient.newCall(requestBuilder.build()).execute();
+        });
 
         if (!response.isSuccessful()) {
             String errorBody = response.body() != null ? response.body().string() : "No response body";

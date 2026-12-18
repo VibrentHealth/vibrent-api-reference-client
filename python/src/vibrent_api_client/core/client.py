@@ -4,6 +4,9 @@ Main API client for Vibrent Health APIs
 
 import json
 import logging
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -50,6 +53,28 @@ class VibrentHealthAPIClient:
         api_config = self.config_manager.get("api")
         self.timeout = api_config.get("timeout", TimeConstants.DEFAULT_TIMEOUT)
         self.debug_logging = api_config.get("debug_logging", False)
+        self.max_retries_on_unavailable = int(
+            api_config.get("max_retries_on_unavailable", TimeConstants.DEFAULT_MAX_RETRIES_ON_UNAVAILABLE))
+        self.max_retry_wait = int(api_config.get("max_retry_wait", TimeConstants.DEFAULT_MAX_RETRY_WAIT))
+        # Replaced in tests so they don't sleep
+        self._sleep = time.sleep
+
+    def _retry_wait_seconds(self, response: requests.Response) -> int:
+        """
+        Seconds to wait before retrying a 503, from the Retry-After header (seconds or an HTTP date).
+        Falls back to DEFAULT_RETRY_WAIT when the header is missing or invalid, and never exceeds max_retry_wait.
+        """
+        value = (response.headers.get("Retry-After") or "").strip()
+        wait = TimeConstants.DEFAULT_RETRY_WAIT
+        if value.isdigit():
+            wait = int(value)
+        elif value:
+            try:
+                retry_at = parsedate_to_datetime(value)
+                wait = max(0, int((retry_at - datetime.now(timezone.utc)).total_seconds()))
+            except (TypeError, ValueError):
+                pass
+        return min(wait, self.max_retry_wait)
 
     def _log_request_debug(self, method: str, url: str, headers: Dict, body: Optional[Any] = None):
         """Log HTTP request details for debugging"""
@@ -102,26 +127,42 @@ class VibrentHealthAPIClient:
         self.logger.debug("=" * 80)
 
     def _make_request(self, method: str, endpoint: str, **kwargs) -> requests.Response:
-        """Make an authenticated request to the API"""
-        token = self.auth_manager.get_valid_token()
-        headers = kwargs.get("headers", {})
-        headers[Headers.AUTHORIZATION] = f"Bearer {token}"
-        kwargs["headers"] = headers
+        """
+        Make an authenticated request to the API.
 
+        A 503 Service Unavailable means the API did not accept the request (for example while the export
+        service restarts), so it is retried after the Retry-After wait, up to max_retries_on_unavailable times.
+        No other error is retried: after a 500 or a timeout the request may already have been processed.
+        """
         url = f"{self.base_url}{endpoint}"
-
-        # Log request details if debug logging is enabled
+        headers = kwargs.get("headers", {})
+        kwargs["headers"] = headers
         request_body = kwargs.get("json") or kwargs.get("data")
-        self._log_request_debug(method, url, headers, request_body)
 
         try:
-            response = requests.request(method, url, timeout=self.timeout, **kwargs)
+            for attempt in range(self.max_retries_on_unavailable + 1):
+                # Fetch the token on every attempt: a long Retry-After wait can outlast it
+                headers[Headers.AUTHORIZATION] = f"Bearer {self.auth_manager.get_valid_token()}"
 
-            # Log successful response
-            self._log_response_debug(response, error=False)
+                # Log request details if debug logging is enabled
+                self._log_request_debug(method, url, headers, request_body)
 
-            response.raise_for_status()
-            return response
+                response = requests.request(method, url, timeout=self.timeout, **kwargs)
+
+                # Log successful response
+                self._log_response_debug(response, error=False)
+
+                if response.status_code == 503 and attempt < self.max_retries_on_unavailable:
+                    wait = self._retry_wait_seconds(response)
+                    self.logger.warning(
+                        f"Service temporarily unavailable (503) for {method} {endpoint}; "
+                        f"retry {attempt + 1}/{self.max_retries_on_unavailable} in {wait}s"
+                    )
+                    self._sleep(wait)
+                    continue
+
+                response.raise_for_status()
+                return response
         except requests.RequestException as e:
             # Log error response
             if hasattr(e, 'response') and e.response is not None:
