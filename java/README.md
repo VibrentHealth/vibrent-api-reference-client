@@ -72,7 +72,11 @@ auth:
 
 api:
   timeout: 60
+  max_retries_on_unavailable: 5   # retries of a 503 after Retry-After; 0 turns them off
+  max_retry_wait: 120             # longest wait in seconds between retries
 ```
+
+The two retry settings are optional; without them the defaults above apply. See "Temporary Unavailability (503) and Retries" in the main `README.md`.
 
 ### Survey V1 Export (Config-Driven)
 
@@ -369,6 +373,7 @@ Enable debug: `<logger name="com.vibrenthealth.apiclient" level="DEBUG" />`
 | FAILED status | Server-side job error | Check `failureReason` in status response |
 | 400 invalid survey id | Survey doesn't exist in program | Check `/api/ext/forms` for valid IDs |
 | Configuration not found | Missing config file | Copy `sample_config.yaml` to `vibrent_config.yaml` |
+| 503 Service Unavailable | Export service briefly unavailable; request not accepted | Retried automatically after `Retry-After`; if it still fails after all retries, send it again later |
 
 ## Documentation
 

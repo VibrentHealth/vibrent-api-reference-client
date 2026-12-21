@@ -91,6 +91,8 @@ environment:
 
 ### API Configuration
 - **timeout**: API request timeout
+- **max_retries_on_unavailable**: How many times a request answered with `503 Service Unavailable` is retried (default 5, `0` turns retries off). The API sends 503 when the export service is briefly unavailable and the request was not accepted; the client waits for the `Retry-After` header before each retry. Other errors (500, timeouts) are never retried, because the request may already have been processed.
+- **max_retry_wait**: Longest wait in seconds between retries, whatever `Retry-After` says (default 120)
 
 ### Export Configuration
 - **date_range**: Date range settings (relative or absolute)

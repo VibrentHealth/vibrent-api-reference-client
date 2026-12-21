@@ -42,6 +42,14 @@ api:
   # Request timeout for API calls
   timeout: 30
 
+  # Retries when the API answers 503 Service Unavailable (for example while the export service restarts).
+  # The request was not accepted, so it is retried after the wait in the Retry-After header.
+  # Other errors (500, timeouts) are never retried, because the request may already have been processed.
+  # Set max_retries_on_unavailable to 0 to turn retries off.
+  max_retries_on_unavailable: 5
+  # Longest wait in seconds between retries, whatever Retry-After says
+  max_retry_wait: 120
+
   # Debug logging for HTTP requests/responses
   # When enabled, logs full request and response details including headers and body
   # Very useful for debugging API call failures
